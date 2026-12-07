@@ -7,6 +7,7 @@ import { runLeadCaptureTests } from './lead_capture.test.js';
 import { runDomComponentTests } from './dom_components.test.js';
 import { runSecurityHeaderTests } from './security_headers.test.js';
 import { runE2ELeadFlowTests } from './e2e_lead_flow.test.js';
+import { leadSyncService } from '../src/scripts/leadSync.service.js';
 
 const start = performance.now();
 
@@ -22,6 +23,22 @@ try {
   runDomComponentTests();
   runSecurityHeaderTests();
   runE2ELeadFlowTests();
+
+  // Cloud-First Lead Sync (Regla #23)
+  const alCalls = { getAll: 0, create: 0 };
+  const alRemote = new Map();
+  leadSyncService.configureRemote({
+    adapter: {
+      async getAll() { alCalls.getAll++; return Array.from(alRemote.values()); },
+      async create(_col, data, id) { alCalls.create++; alRemote.set(id, data); }
+    },
+    uid: 'uid-aqua-lead-1'
+  });
+  const leadRes = await leadSyncService.submitLead({ name: 'Test Lead', company: 'AquaTest' });
+  const syncRes = await leadSyncService.syncLeadsWithCloud([leadRes.payload]);
+  if (!leadRes.synced || syncRes.source !== 'cloud' || alCalls.create < 1 || alCalls.getAll < 1) {
+    throw new Error('Cloud-First (Regla #23) LeadSyncService failed remote adapter check');
+  }
 
   const elapsed = (performance.now() - start).toFixed(2);
   console.log('\n====================================================');
